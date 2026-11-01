@@ -22,8 +22,8 @@ struct AppCommands: Commands {
             Divider()
             Button(L("Open Inside")) { if let node = openInsideNode { model.openInside(node) } }
                 .disabled(openInsideNode == nil)
-            Button(L("Open Outside")) { if let node = singleFileNode { model.openOutside(node) } }
-                .disabled(singleFileNode == nil)
+            Button(L("Open Outside")) { if let node = openOutsideNode { model.openOutside(node) } }
+                .disabled(openOutsideNode == nil)
             Button(L("View")) { if let node = singleFileNode { model.viewFile(node) } }
                 .disabled(singleFileNode == nil)
             Button(L("Edit")) { if let node = singleFileNode { model.editFile(node) } }
@@ -188,8 +188,14 @@ struct AppCommands: Commands {
         return node
     }
 
+    private var openOutsideNode: ArchiveTreeNode? {
+        guard let node = singleNode else { return nil }
+        return node.isDirectory ? (SystemOpen.handles(node) ? node : nil) : node
+    }
+
     private var openInsideNode: ArchiveTreeNode? {
-        guard let node = singleFileNode else { return nil }
+        guard let node = singleNode else { return nil }
+        if node.isDirectory { return SystemOpen.handles(node) ? node : nil }
         return ArchiveTypes.extensions.contains((node.name as NSString).pathExtension.lowercased()) ? node : nil
     }
 }

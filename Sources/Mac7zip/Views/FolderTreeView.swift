@@ -127,8 +127,12 @@ struct FolderTreeView: NSViewRepresentable {
                 ])
             }
             cell.textField?.stringValue = node.name
-            let symbol = node.path.isEmpty ? "archivebox" : "folder"
-            cell.imageView?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            if let icon = ItemIcons.systemIcon(for: node, size: 16) {
+                cell.imageView?.image = icon
+            } else {
+                let symbol = node.path.isEmpty ? "archivebox" : "folder"
+                cell.imageView?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            }
             return cell
         }
 

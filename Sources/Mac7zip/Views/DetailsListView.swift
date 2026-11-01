@@ -113,10 +113,11 @@ struct DetailsListView: NSViewRepresentable {
             switch id {
             case DetailsColumn.name.rawValue:
                 cell.textField?.stringValue = node.name
-                cell.imageView?.image = NSImage(
-                    systemSymbolName: node.isDirectory ? "folder" : "doc",
-                    accessibilityDescription: nil
-                )
+                cell.imageView?.image = ItemIcons.systemIcon(for: node, size: 16)
+                    ?? NSImage(
+                        systemSymbolName: node.isDirectory ? "folder" : "doc",
+                        accessibilityDescription: nil
+                    )
             case DetailsColumn.size.rawValue:
                 cell.textField?.stringValue = node.isDirectory ? "" : Format.bytes(entry?.size)
             case DetailsColumn.packed.rawValue:
@@ -209,6 +210,9 @@ struct DetailsListView: NSViewRepresentable {
 
             if node.isDirectory {
                 addItem(menu, L("Open"), .open, enabled: true)
+                if SystemOpen.handles(node) {
+                    addItem(menu, L("Open Inside"), .openInside, enabled: true)
+                }
             } else {
                 addItem(menu, L("Open"), .open, enabled: true)
                 addItem(menu, L("Open Outside"), .openOutside, enabled: true)

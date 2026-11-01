@@ -185,6 +185,20 @@ struct SortingTests {
         model.toggleFlatView()
         #expect(model.details.map(\.name).sorted() == ["folder", "root.txt"])
     }
+
+    @Test("Double-click sends apps and disk images to the system")
+    @MainActor
+    func itemActivation() {
+        func node(_ name: String, dir: Bool = false) -> ArchiveTreeNode {
+            ArchiveTreeNode(path: name, name: name, isDirectory: dir, entry: nil, children: [])
+        }
+        let model = AppModel.shared
+        #expect(model.activation(for: node("Photos.app", dir: true)) == .openOutside)
+        #expect(model.activation(for: node("Disk.dmg")) == .openOutside)
+        #expect(model.activation(for: node("nested.zip")) == .openInside)
+        #expect(model.activation(for: node("Folder", dir: true)) == .enterFolder)
+        #expect(model.activation(for: node("notes.txt")) == .openOutside)
+    }
 }
 
 /// The advanced Add/Extract dialog options map onto the right 7-Zip switches.
@@ -300,5 +314,30 @@ struct OptionArgumentTests {
         #expect(VolumeSize.argument(from: "650M - CD") == "650M")
         #expect(VolumeSize.argument(from: "8128M - DVD DL") == "8128M")
         #expect(VolumeSize.presets.first == "10M")
+    }
+
+    @Test("Apps and disk images are handed to the system on double-click")
+    func systemOpenItems() {
+        func node(_ name: String, dir: Bool = false) -> ArchiveTreeNode {
+            ArchiveTreeNode(path: name, name: name, isDirectory: dir, entry: nil, children: [])
+        }
+        #expect(SystemOpen.handles(node("Photos.app", dir: true)))
+        #expect(SystemOpen.handles(node("Disk.dmg")))
+        #expect(SystemOpen.handles(node("Image.iso")))
+        #expect(SystemOpen.handles(node("Installer.pkg")))
+        #expect(!SystemOpen.handles(node("Photos", dir: true)))
+        #expect(!SystemOpen.handles(node("notes.txt")))
+        #expect(!SystemOpen.handles(node("nested.zip")))
+    }
+
+    @Test("App bundles and disk images get a system icon")
+    func systemIcons() {
+        func node(_ name: String, dir: Bool = false) -> ArchiveTreeNode {
+            ArchiveTreeNode(path: name, name: name, isDirectory: dir, entry: nil, children: [])
+        }
+        #expect(ItemIcons.systemIcon(for: node("Photos.app", dir: true), size: 16) != nil)
+        #expect(ItemIcons.systemIcon(for: node("Disk.dmg"), size: 16) != nil)
+        #expect(ItemIcons.systemIcon(for: node("notes.txt"), size: 16) == nil)
+        #expect(ItemIcons.systemIcon(for: node("Folder", dir: true), size: 16) == nil)
     }
 }

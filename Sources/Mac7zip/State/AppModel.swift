@@ -14,6 +14,13 @@ struct PasswordPrompt: Identifiable {
     var onSubmit: (String) -> Void
 }
 
+/// What a double-click (or the "Open" command) should do for an item.
+enum ItemActivation: Equatable {
+    case enterFolder
+    case openInside
+    case openOutside
+}
+
 /// Central application state. Mirrors the navigation model of the Windows
 /// 7-Zip File Manager: a folder tree, a "current folder" inside the archive,
 /// and a details list of that folder's direct children.
@@ -307,13 +314,20 @@ final class AppModel: ObservableObject {
     }
 
     func activate(_ node: ArchiveTreeNode) {
-        if node.isDirectory {
-            enter(folder: node.path)
-        } else if isArchiveItem(node) {
-            openInside(node)
-        } else {
-            openOutside(node)
+        switch activation(for: node) {
+        case .enterFolder: enter(folder: node.path)
+        case .openInside: openInside(node)
+        case .openOutside: openOutside(node)
         }
+    }
+
+    /// Apps, disk images and installers go to the system; folders are entered;
+    /// nested archives are browsed in place; everything else opens externally.
+    func activation(for node: ArchiveTreeNode) -> ItemActivation {
+        if node.isDirectory && !SystemOpen.handles(node) { return .enterFolder }
+        if SystemOpen.handles(node) { return .openOutside }
+        if isArchiveItem(node) { return .openInside }
+        return .openOutside
     }
 
     /// True when the item looks like an archive (so "Open Inside" makes sense).
@@ -331,8 +345,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// "Open Inside": extracts a nested archive and opens it in Mac7zip.
+    /// "Open Inside": extracts a nested archive and opens it in Mac7zip. For an
+    /// application bundle it simply steps into the folder to show its contents.
     func openInside(_ node: ArchiveTreeNode) {
+        if node.isDirectory {
+            enter(folder: node.path)
+            return
+        }
         extractToTemporary(node, password: nil) { [weak self] url in
             self?.open(url: url)
         }

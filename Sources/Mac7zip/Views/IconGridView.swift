@@ -155,7 +155,11 @@ struct IconGridView: NSViewRepresentable {
             let single = model.selection.count == 1
 
             IconMenuBuilder.add(menu, L("Open"), .open, target: self, enabled: true)
-            if !node.isDirectory {
+            if node.isDirectory {
+                if SystemOpen.handles(node) {
+                    IconMenuBuilder.add(menu, L("Open Inside"), .openInside, target: self, enabled: true)
+                }
+            } else {
                 IconMenuBuilder.add(menu, L("Open Outside"), .openOutside, target: self, enabled: true)
                 if model.isArchiveItem(node) {
                     IconMenuBuilder.add(menu, L("Open Inside"), .openInside, target: self, enabled: true)
@@ -268,11 +272,16 @@ final class IconItemView: NSCollectionViewItem {
     }
 
     func configure(with node: ArchiveTreeNode) {
-        let name = node.isDirectory ? "folder.fill" : symbolName(for: node)
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
-        image?.isTemplate = true
-        iconView.image = image
-        iconView.contentTintColor = node.isDirectory ? .systemBlue : .secondaryLabelColor
+        if let icon = ItemIcons.systemIcon(for: node, size: 44) {
+            iconView.image = icon
+            iconView.contentTintColor = nil
+        } else {
+            let name = node.isDirectory ? "folder.fill" : symbolName(for: node)
+            let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+            image?.isTemplate = true
+            iconView.image = image
+            iconView.contentTintColor = node.isDirectory ? .systemBlue : .secondaryLabelColor
+        }
         nameField.stringValue = node.name
         nameField.toolTip = node.path
     }
