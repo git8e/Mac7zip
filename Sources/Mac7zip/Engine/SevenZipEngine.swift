@@ -105,8 +105,151 @@ final class SevenZipEngine {
         )
         if Task.isCancelled { throw SevenZipError.cancelled }
         if output.exitCode != 0 {
+            // 7-Zip refuses to recreate a symbolic link whose target passes
+            // through another symbolic link ("Dangerous link via another
+            // link"). Real macOS app bundles contain such links (for example
+            // Sparkle.framework), so recreate the skipped ones ourselves.
+            if Self.onlyDangerousLinkErrors(output),
+               await repairSkippedSymlinks(archive: archive, options: options) {
+                return
+            }
             try throwForExit(output, passwordProvided: options.password?.isEmpty == false)
         }
+    }
+
+    /// True when every error 7-Zip reported is its "dangerous link" refusal,
+    /// i.e. the archive extracted except for a few symbolic links.
+    private static func onlyDangerousLinkErrors(_ output: ProcessOutput) -> Bool {
+        let errors = output.combined
+            .split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("ERROR") }
+        return !errors.isEmpty && errors.allSatisfy { $0.contains("Dangerous link") }
+    }
+
+    /// Recreates the symbolic links that 7-Zip skipped, refusing any link that
+    /// would point outside the destination. Returns true when nothing is left
+    /// missing, so the extraction can be treated as successful.
+    private func repairSkippedSymlinks(
+        archive: URL,
+        options: ExtractOptions
+    ) async -> Bool {
+        // Only full-path extraction maps archive paths directly to the disk.
+        guard options.pathMode == .fullPaths else { return false }
+
+        var listArguments = ["l", "-slt", "-sccUTF-8", "-bd"]
+        if let password = options.password, !password.isEmpty { listArguments.append("-p" + password) }
+        listArguments.append(archive.path)
+        guard let listing = try? await ProcessRunner.run(executable: executable, arguments: listArguments),
+              listing.exitCode == 0 else { return false }
+
+        let destination = options.destination.standardizedFileURL
+        let links = Self.symlinkEntries(in: listing.stdout).filter { path in
+            guard let items = options.items else { return true }
+            return items.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+        guard !links.isEmpty else { return false }
+
+        var pending = 0
+        var repaired = 0
+        for path in links.sorted(by: { $0.count < $1.count }) {
+            let linkURL = destination.appendingPathComponent(path).standardizedFileURL
+            guard linkURL.path.hasPrefix(destination.path + "/") else { return false }
+            // Already a symbolic link (possibly broken): nothing to do.
+            if (try? FileManager.default.destinationOfSymbolicLink(atPath: linkURL.path)) != nil {
+                continue
+            }
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: linkURL.path, isDirectory: &isDirectory) {
+                // 7-Zip leaves an empty placeholder where it refused to create
+                // the link. Anything with content is not ours to touch.
+                if isDirectory.boolValue {
+                    let contents = try? FileManager.default.contentsOfDirectory(atPath: linkURL.path)
+                    guard contents?.isEmpty == true else { return false }
+                } else {
+                    let attributes = try? FileManager.default.attributesOfItem(atPath: linkURL.path)
+                    let size = (attributes?[.size] as? NSNumber)?.intValue ?? -1
+                    guard size == 0 else { return false }
+                }
+                do {
+                    try FileManager.default.removeItem(at: linkURL)
+                } catch {
+                    return false
+                }
+            }
+
+            pending += 1
+            guard let target = await symlinkTarget(in: archive, path: path, password: options.password),
+                  Self.isSafeSymlink(target: target, linkURL: linkURL, destination: destination) else {
+                return false
+            }
+            do {
+                try FileManager.default.createSymbolicLink(
+                    atPath: linkURL.path,
+                    withDestinationPath: target
+                )
+                repaired += 1
+            } catch {
+                return false
+            }
+        }
+        return repaired == pending
+    }
+
+    /// Reads the target of a symbolic link entry (`x -so` prints its content).
+    private func symlinkTarget(in archive: URL, path: String, password: String?) async -> String? {
+        var arguments = ["x", "-so", "-y", "-bd", "-sccUTF-8"]
+        if let password, !password.isEmpty { arguments.append("-p" + password) }
+        arguments.append(archive.path)
+        arguments.append(path)
+        guard let output = try? await ProcessRunner.run(executable: executable, arguments: arguments),
+              output.exitCode == 0 else { return nil }
+        let target = output.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        return target.isEmpty ? nil : target
+    }
+
+    /// Archive-internal paths of the symbolic links in a `-slt` listing.
+    private static func symlinkEntries(in listing: String) -> [String] {
+        var paths: [String] = []
+        var currentPath: String?
+        var isLink = false
+
+        func flush() {
+            if isLink, let currentPath, !currentPath.isEmpty { paths.append(currentPath) }
+            currentPath = nil
+            isLink = false
+        }
+
+        for raw in listing.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty {
+                flush()
+            } else if line.hasPrefix("Path = ") {
+                currentPath = String(line.dropFirst("Path = ".count))
+            } else if line.hasPrefix("Attributes = ") {
+                let attributes = line.dropFirst("Attributes = ".count).trimmingCharacters(in: .whitespaces)
+                isLink = attributes.hasPrefix("l")
+            }
+        }
+        flush()
+        return paths
+    }
+
+    /// A link is safe when its relative target stays inside the destination,
+    /// both lexically and after following links that already exist.
+    private static func isSafeSymlink(target: String, linkURL: URL, destination: URL) -> Bool {
+        guard !target.isEmpty, !target.hasPrefix("/") else { return false }
+        let resolved = URL(
+            fileURLWithPath: target,
+            relativeTo: linkURL.deletingLastPathComponent()
+        ).standardizedFileURL
+        let root = destination.standardizedFileURL
+        guard resolved.path == root.path || resolved.path.hasPrefix(root.path + "/") else {
+            return false
+        }
+        let realRoot = root.resolvingSymlinksInPath().standardizedFileURL
+        let real = resolved.resolvingSymlinksInPath().standardizedFileURL
+        return real.path == realRoot.path || real.path.hasPrefix(realRoot.path + "/")
     }
 
     // MARK: - Create / add

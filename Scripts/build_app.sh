@@ -40,8 +40,36 @@ cp -R "$ROOT/Resources/zh-Hans.lproj" "$APP/Contents/Resources/"
 cp "$ROOT/Scripts/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-# Ad-hoc signature so the bundled engine runs without quarantine prompts.
-codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || \
-    echo "warning: ad-hoc codesign failed (app still runnable locally)"
+# Sign with the shared stable certificate when one is available, so macOS
+# keeps permissions across updates and every app shows the same signer;
+# otherwise fall back to an ad-hoc signature.
+IDENTITY="$(Scripts/signing_identity.sh)"
+if [ -z "$IDENTITY" ]; then
+    IDENTITY="-"
+fi
+
+EXTRA=""
+if [ -n "${SIGNING_KEYCHAIN:-}" ]; then
+    EXTRA="--keychain $SIGNING_KEYCHAIN"
+fi
+
+if [ "$IDENTITY" = "-" ]; then
+    echo "==> Signing (ad-hoc)…"
+    codesign --force --sign - "$APP/Contents/Resources/7zz"
+    codesign --force --deep --sign - "$APP"
+else
+    echo "==> Signing ($IDENTITY)…"
+    case "$IDENTITY" in
+        "Developer ID Application"*) EXTRA="$EXTRA --timestamp" ;;
+    esac
+    # Sign the bundled engine first: --deep does not reliably cover a bare
+    # executable in Resources, and the app seal must include its signature.
+    # shellcheck disable=SC2086
+    codesign --force --options runtime $EXTRA --sign "$IDENTITY" "$APP/Contents/Resources/7zz"
+    # shellcheck disable=SC2086
+    codesign --force --deep --options runtime $EXTRA --sign "$IDENTITY" "$APP"
+fi
+
+codesign --verify --deep --strict --verbose=2 "$APP"
 
 echo "==> Done: $APP"

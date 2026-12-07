@@ -1,5 +1,7 @@
 import Testing
 import Foundation
+import AppKit
+import UniformTypeIdentifiers
 @testable import Mac7zip
 
 /// End-to-end checks against the bundled official 7-Zip engine.
@@ -200,5 +202,98 @@ struct EngineTests {
         )
         #expect(fm.fileExists(atPath: out.appendingPathComponent("a.txt").path))
         #expect(!fm.fileExists(atPath: out.appendingPathComponent("src/a.txt").path))
+    }
+
+    @Test("Extraction recreates framework symbolic links that 7-Zip refuses")
+    func recreatesSkippedSymlinks() async throws {
+        let fm = FileManager.default
+        let root = try makeWorkspace()
+        defer { try? fm.removeItem(at: root) }
+
+        let engine = try SevenZipEngine.detect()
+        let src = root.appendingPathComponent("src")
+        let framework = src.appendingPathComponent("Sparkle.framework")
+        let versionsA = framework.appendingPathComponent("Versions/A")
+        try fm.createDirectory(at: versionsA, withIntermediateDirectories: true)
+        try "binary".write(
+            to: versionsA.appendingPathComponent("Autoupdate"),
+            atomically: true,
+            encoding: .utf8
+        )
+        // The classic framework layout: a link that points through another link.
+        try fm.createSymbolicLink(
+            atPath: framework.appendingPathComponent("Versions/Current").path,
+            withDestinationPath: "A"
+        )
+        try fm.createSymbolicLink(
+            atPath: framework.appendingPathComponent("Autoupdate").path,
+            withDestinationPath: "Versions/Current/Autoupdate"
+        )
+
+        let archive = root.appendingPathComponent("app.7z")
+        try await engine.create(
+            archive: archive,
+            sources: [src],
+            options: CreateOptions(format: .sevenZip, level: .fastest, parameters: "-snl"),
+            totalHint: nil,
+            progress: nil
+        )
+
+        let out = root.appendingPathComponent("out")
+        try await engine.extract(
+            archive: archive,
+            options: ExtractOptions(
+                items: ["src/Sparkle.framework"],
+                destination: out,
+                password: nil,
+                overwrite: .overwrite,
+                pathMode: .fullPaths
+            ),
+            totalHint: nil,
+            progress: nil
+        )
+
+        let link = out.appendingPathComponent("src/Sparkle.framework/Autoupdate")
+        #expect((try? fm.destinationOfSymbolicLink(atPath: link.path)) == "Versions/Current/Autoupdate")
+        #expect(fm.fileExists(atPath: link.path))
+    }
+
+    @Test("Dragging an item out extracts it through the file promise")
+    @MainActor
+    func filePromiseExtractsItem() async throws {
+        let fm = FileManager.default
+        let root = try makeWorkspace()
+        defer { try? fm.removeItem(at: root) }
+
+        let engine = try SevenZipEngine.detect()
+        let src = try makeSourceTree(in: root)
+        let archive = root.appendingPathComponent("drag.7z")
+        try await engine.create(
+            archive: archive,
+            sources: [src.appendingPathComponent("a.txt")],
+            options: CreateOptions(format: .sevenZip, level: .fastest),
+            totalHint: nil,
+            progress: nil
+        )
+
+        let promise = ArchiveItemPromise(
+            engine: engine,
+            archive: archive,
+            itemPath: "a.txt",
+            itemName: "a.txt",
+            password: nil
+        )
+        let provider = NSFilePromiseProvider(fileType: UTType.plainText.identifier, delegate: promise)
+        let dropped = root.appendingPathComponent("dropped.txt")
+        final class ResultBox: @unchecked Sendable { var error: Error? }
+        let box = ResultBox()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            promise.filePromiseProvider(provider, writePromiseTo: dropped) { error in
+                box.error = error
+                continuation.resume()
+            }
+        }
+        #expect(box.error == nil)
+        #expect((try? String(contentsOf: dropped, encoding: .utf8)) == "hello world")
     }
 }

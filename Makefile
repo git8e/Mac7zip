@@ -3,6 +3,12 @@
 # Single source of truth for the version shown in the DMG file name.
 VERSION := $(shell /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Scripts/Info.plist)
 
+# Use the same stable certificate as the other Mac apps when one is available
+# (an explicit SIGN_IDENTITY wins; otherwise a Developer ID, then the shared
+# local certificate). Empty means an ad-hoc signature.
+SIGN_IDENTITY ?= $(shell Scripts/signing_identity.sh)
+export SIGN_IDENTITY
+
 # Compile the Swift package (debug).
 build:
 	swift build
@@ -14,6 +20,11 @@ app:
 # Assemble the .app and wrap it in a distributable DMG.
 dmg: app
 	Scripts/make_dmg.sh $(VERSION)
+	if [ -n "$${SIGN_IDENTITY:-}" ]; then \
+		echo "==> Signing build/Mac7zip-$(VERSION).dmg"; \
+		codesign --force --timestamp --sign "$${SIGN_IDENTITY}" "build/Mac7zip-$(VERSION).dmg"; \
+		codesign --verify --verbose=2 "build/Mac7zip-$(VERSION).dmg"; \
+	fi
 
 # Run from source (uses Vendor/7zz).
 run:

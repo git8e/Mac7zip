@@ -36,8 +36,8 @@ final class ArchiveItemPromise: NSObject, NSFilePromiseProviderDelegate {
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("Mac7zipDrag-\(UUID().uuidString)")
 
-        let semaphore = DispatchSemaphore(value: 0)
-        let box = ErrorBox()
+        // Extract off the main thread and report back through the completion
+        // handler, so the drag does not freeze the window while it runs.
         Task.detached {
             do {
                 try await engine.extract(
@@ -52,34 +52,17 @@ final class ArchiveItemPromise: NSObject, NSFilePromiseProviderDelegate {
                     totalHint: nil,
                     progress: nil
                 )
+                let produced = temp.appendingPathComponent(itemPath)
+                try? FileManager.default.removeItem(at: url)
+                try FileManager.default.copyItem(at: produced, to: url)
+                try? FileManager.default.removeItem(at: temp)
+                completionHandler(nil)
             } catch {
-                box.error = error
+                try? FileManager.default.removeItem(at: temp)
+                completionHandler(error)
             }
-            semaphore.signal()
-        }
-        semaphore.wait()
-
-        defer { try? FileManager.default.removeItem(at: temp) }
-
-        if let error = box.error {
-            completionHandler(error)
-            return
-        }
-
-        let produced = temp.appendingPathComponent(itemPath)
-        do {
-            try? FileManager.default.removeItem(at: url)
-            try FileManager.default.copyItem(at: produced, to: url)
-            completionHandler(nil)
-        } catch {
-            completionHandler(error)
         }
     }
-}
-
-/// Tiny reference box so the detached task can hand the error back.
-private final class ErrorBox: @unchecked Sendable {
-    var error: Error?
 }
 
 /// Builds the `NSFilePromiseProvider` used as the pasteboard writer for a row,

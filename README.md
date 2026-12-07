@@ -79,7 +79,7 @@ Mac7zip ships as a DMG. **Requirements:** macOS 13 or later — both Apple Silic
 2. **Open the DMG** (double-click it). A window opens with the Mac7zip icon on the left and an **Applications** shortcut on the right, with an arrow telling you what to do.
 3. **Install** — drag **Mac7zip** onto **Applications**.
 4. **Eject** the DMG when you are done (drag it to the Trash); you no longer need it.
-5. **Launch** it from *Applications*. The first time, because the app is ad-hoc signed (not notarised yet), macOS may refuse to open it. Do one of these:
+5. **Launch** it from *Applications*. The app is signed with the same stable certificate as our other Mac apps (not notarised yet), so macOS may still ask once. Do one of these:
    - **Control-click (right-click) Mac7zip** in *Applications* → **Open** → **Open** again; or
    - open **System Settings ▸ Privacy & Security**, scroll down and click **Open Anyway** next to the Mac7zip message.
 

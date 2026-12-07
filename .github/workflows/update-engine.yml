@@ -21,6 +21,11 @@ jobs:
   update-engine:
     runs-on: macos-latest
     timeout-minutes: 30
+    env:
+      # Same signing certificate as the other Mac apps. Optional: without it
+      # the build falls back to an ad-hoc signature.
+      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
     steps:
       - name: Check out
         uses: actions/checkout@v5
@@ -33,6 +38,14 @@ jobs:
           newest="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)"
           if [ -n "$newest" ]; then sudo xcode-select -s "$newest"; fi
           swift --version
+
+      - name: Import signing certificate
+        if: env.APPLE_CERTIFICATE_BASE64 != ''
+        run: Scripts/import_signing_cert.sh
+
+      - name: Use the imported signing identity
+        if: env.LOCAL_SIGN_IDENTITY != ''
+        run: echo "SIGN_IDENTITY=$LOCAL_SIGN_IDENTITY" >> "$GITHUB_ENV"
 
       - name: Find the latest upstream 7-Zip release
         id: upstream
@@ -98,6 +111,23 @@ jobs:
         if: steps.changed.outputs.changed == 'true'
         run: make dmg
 
+      - name: Check the signature
+        if: steps.changed.outputs.changed == 'true'
+        id: signature
+        run: |
+          set -euo pipefail
+          APP="build/Mac7zip.app"
+          /usr/bin/codesign --verify --deep --strict --verbose=2 "$APP"
+          AUTHORITY="$(/usr/bin/codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+          echo "authority=$AUTHORITY" >> "$GITHUB_OUTPUT"
+          if printf '%s' "$AUTHORITY" | grep -q '^Developer ID Application'; then
+            echo "note=Developer ID signed (not notarized)" >> "$GITHUB_OUTPUT"
+          elif [ -n "${SIGN_IDENTITY:-}" ] && [ "$AUTHORITY" = "$SIGN_IDENTITY" ]; then
+            echo "note=Signed with the shared stable certificate (not Developer ID; not notarized)" >> "$GITHUB_OUTPUT"
+          else
+            echo "note=Ad-hoc signed; macOS may require manual approval and may reset permissions after an update" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Commit and push
         if: steps.changed.outputs.changed == 'true'
         run: |
@@ -116,6 +146,7 @@ jobs:
           set -euo pipefail
           version="${{ steps.version.outputs.next }}"
           engine="${{ steps.upstream.outputs.tag }}"
+          signature="${{ steps.signature.outputs.note }}"
           notes="build/release-notes.md"
           {
             printf '## Mac7zip %s\n\n' "$version"
@@ -124,7 +155,8 @@ jobs:
             printf '### Install\n\n'
             printf '1. Download `Mac7zip-%s.dmg` below.\n' "$version"
             printf '2. Open it and drag **Mac7zip** onto the **Applications** folder.\n'
-            printf '3. Ad-hoc signed: if macOS blocks the first launch, right-click Mac7zip ▸ **Open**. If it reports the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Mac7zip.app`.\n'
+            printf '3. Signature: %s.\n' "$signature"
+            printf '4. If macOS blocks the first launch: right-click Mac7zip ▸ **Open**; if it reports the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Mac7zip.app`.\n'
           } > "$notes"
           gh release create "v$version" "build/Mac7zip-$version.dmg" \
             --title "Mac7zip $version" \
