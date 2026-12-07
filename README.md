@@ -60,12 +60,9 @@ Mac7zip's biggest advantage is the **price: it is completely free and open sourc
 
 ## File association
 
-By default macOS extracts an archive when you double-click it. With Mac7zip you can make archive files **open in the app instead** — and it never steals the association silently:
+The first time you launch the installed app, Mac7zip becomes the default opener for the common archive formats it supports — 7z, zip, rar, tar, gz, bz2, xz, zst and more — so double-clicking one browses it in Mac7zip instead of extracting it. Disk images (.dmg/.iso) still open with the system.
 
-1. Open Mac7zip, then use the menu **Associate ▸ Open Archives with Mac7zip by Default**.
-2. Double-clicking a 7z/zip/rar/… file now opens it in Mac7zip for browsing.
-
-Use **Associate ▸ Restore System Default Handlers** at any time to hand the associations back to macOS.
+Use **Associate ▸ Open Archives with Mac7zip by Default** to reapply the associations, or **Associate ▸ Restore System Default Handlers** to hand them back to macOS.
 
 ## Languages
 
