@@ -9,6 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
 
+        // On the first launch of an installed copy, make Mac7zip the default
+        // opener for the archive formats it supports.
+        AssociateDefaults.applyOnFirstLaunchIfNeeded()
+
         // Allow launching with an archive path: `open -a Mac7zip file.7z`
         for argument in CommandLine.arguments.dropFirst() where !argument.hasPrefix("-") {
             let url = URL(fileURLWithPath: argument)

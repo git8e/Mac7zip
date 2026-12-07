@@ -1,7 +1,6 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
-import CoreServices
 
 /// Menu bar mirroring the Windows 7-Zip File Manager commands, plus a
 /// Language menu and a command that makes Mac7zip the default opener for
@@ -201,12 +200,14 @@ struct AppCommands: Commands {
 }
 
 /// Updates Launch Services so double-clicking an archive opens it in Mac7zip
-/// instead of extracting it. The change is intentionally user-triggered.
+/// instead of extracting it. The first launch applies the archive formats
+/// automatically; the menu can repeat or undo it.
 enum AssociateDefaults {
-    /// The archive content types this app declares itself as a candidate for.
-    /// Mirrors the UTIs in `Scripts/Info.plist` (both imported and system).
-    static let contentTypes: [UTType] = [
-        "org.7-zip.7z",
+    /// Archive content types Mac7zip can open. Disk images are deliberately
+    /// left out: double-clicking a .dmg should mount it, not open the browser.
+    /// Mirrors the UTIs in `Scripts/Info.plist`.
+    static let archiveTypes: [UTType] = [
+        "org.7-zip.7-zip-archive",
         "org.7-zip.7z-001",
         "com.rarlab.rar-archive",
         "public.zip-archive",
@@ -214,18 +215,16 @@ enum AssociateDefaults {
         "org.gnu.gnu-zip-archive",
         "org.gnu.gnu-zip-tar-archive",
         "public.bzip2-archive",
-        "public.bzip2-tar-archive",
-        "org.tukaani.xz",
-        "org.tukaani.xz-tar",
+        "public.tar-bzip2-archive",
+        "org.tukaani.xz-archive",
+        "org.tukaani.tar-xz-archive",
         "org.zstandard.zst",
         "org.7-zip.lzma",
         "org.7-zip.lzh",
         "org.7-zip.arj",
         "org.7-zip.aes",
-        "com.microsoft.cabarchive",
+        "com.microsoft.cab",
         "com.microsoft.wim",
-        "public.iso-image",
-        "com.apple.disk-image",
         "com.sun.java-archive",
         "com.google.android.apk-archive",
         "com.redhat.rpm-archive",
@@ -234,48 +233,100 @@ enum AssociateDefaults {
         "org.squashfs.squashfs",
     ].compactMap(UTType.init)
 
-    static var bundleIdentifier: String {
-        Bundle.main.bundleIdentifier ?? "cn.mac7zip.app"
+    private static let didAutoAssociateKey = "didAutoAssociateArchives"
+
+    /// Associates the archive formats on the first launch, but only for an
+    /// installed copy (a build in `build/` or on a mounted DMG would leave
+    /// Launch Services pointing at a path that disappears).
+    static func applyOnFirstLaunchIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: didAutoAssociateKey) else { return }
+        let path = Bundle.main.bundleURL.standardizedFileURL.path
+        guard path.hasPrefix("/Applications/")
+                || path.hasPrefix(NSHomeDirectory() + "/Applications/") else { return }
+        setMac7zipAsDefaultHandler(showAlert: false) { succeeded in
+            if succeeded > 0 {
+                defaults.set(true, forKey: didAutoAssociateKey)
+            }
+        }
     }
 
-    /// Shows an alert telling what happens next, then registers the app as the
-    /// default handler for every supported archive UTI.
-    static func setMac7zipAsDefaultHandler() {
-        let types = contentTypes
+    /// Makes Mac7zip the default handler for every supported archive UTI.
+    /// Launch Services applies the change asynchronously, so the completion
+    /// runs after all requests settle.
+    static func setMac7zipAsDefaultHandler(
+        showAlert: Bool = true,
+        completion: ((Int) -> Void)? = nil
+    ) {
+        let app = Bundle.main.bundleURL.standardizedFileURL
+        let group = DispatchGroup()
+        let lock = NSLock()
         var succeeded = 0
-        for type in types {
-            let result = LSSetDefaultRoleHandlerForContentType(type.identifier as CFString, .all, bundleIdentifier as CFString)
-            if result == noErr { succeeded += 1 }
+
+        for type in archiveTypes {
+            group.enter()
+            NSWorkspace.shared.setDefaultApplication(at: app, toOpen: type) { error in
+                let resolved = NSWorkspace.shared.urlForApplication(toOpen: type)?.standardizedFileURL
+                if error == nil, resolved == app {
+                    lock.lock()
+                    succeeded += 1
+                    lock.unlock()
+                }
+                group.leave()
+            }
         }
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        if succeeded > 0 {
-            alert.messageText = L("Mac7zip is now the default opener")
-            alert.informativeText = LF(
-                "Double-clicking %d archive types will now open them in Mac7zip instead of extracting them.",
-                succeeded
-            )
-        } else {
-            alert.messageText = L("Could not update associations")
-            alert.informativeText = L("Launch Services refused the change. Try again from the Associations menu.")
+
+        group.notify(queue: .main) {
+            if showAlert {
+                let alert = NSAlert()
+                alert.alertStyle = .informational
+                if succeeded > 0 {
+                    alert.messageText = L("Mac7zip is now the default opener")
+                    alert.informativeText = LF(
+                        "Double-clicking %d archive types will now open them in Mac7zip instead of extracting them.",
+                        succeeded
+                    )
+                } else {
+                    alert.messageText = L("Could not update associations")
+                    alert.informativeText = L("Launch Services refused the change. Try again from the Associations menu.")
+                }
+                alert.runModal()
+            }
+            completion?(succeeded)
         }
-        alert.runModal()
     }
 
-    /// Restores macOS defaults (most types go back to Archive Utility).
+    /// Hands the archive types back to Archive Utility, which is what macOS
+    /// uses for them before Mac7zip registers itself.
     static func restoreSystemHandlers() {
+        let archiveUtility = URL(fileURLWithPath: "/System/Library/CoreServices/Applications/Archive Utility.app")
+            .standardizedFileURL
+        let group = DispatchGroup()
+        let lock = NSLock()
         var restored = 0
-        for type in contentTypes {
-            let result = LSSetDefaultRoleHandlerForContentType(type.identifier as CFString, .all, "com.apple.archiveutility" as CFString)
-            if result == noErr { restored += 1 }
+
+        for type in archiveTypes {
+            group.enter()
+            NSWorkspace.shared.setDefaultApplication(at: archiveUtility, toOpen: type) { error in
+                let resolved = NSWorkspace.shared.urlForApplication(toOpen: type)?.standardizedFileURL
+                if error == nil, resolved == archiveUtility {
+                    lock.lock()
+                    restored += 1
+                    lock.unlock()
+                }
+                group.leave()
+            }
         }
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = L("System default handlers restored")
-        alert.informativeText = LF(
-            "%d archive types were handed back to the system default programs.",
-            restored
-        )
-        alert.runModal()
+
+        group.notify(queue: .main) {
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = L("System default handlers restored")
+            alert.informativeText = LF(
+                "%d archive types were handed back to the system default programs.",
+                restored
+            )
+            alert.runModal()
+        }
     }
 }
