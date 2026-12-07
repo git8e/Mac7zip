@@ -22,7 +22,9 @@ concurrency:
 
 jobs:
   release:
-    runs-on: macos-latest
+    # Pin the image: macos-latest can roll to an image that is temporarily
+    # unavailable, leaving the job queued until GitHub cancels it.
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       # Same signing certificate as the other Mac apps. Optional: without it
