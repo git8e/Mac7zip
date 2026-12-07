@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   update-engine:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       # Same signing certificate as the other Mac apps. Optional: without it
