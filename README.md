@@ -1,6 +1,6 @@
-**English** · [简体中文](README.zh-CN.md)
-
 # Mac7zip
+
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [日本語](README.ja.md)
 
 A native macOS GUI for 7-Zip — a faithful remake of the **Windows 7-Zip File Manager**, powered by the **official 7-Zip engine** (`7zz`). Double-click an archive and browse it, extract a single file or a folder, create or test archives — all with the familiar 7-Zip layout.
 
@@ -76,7 +76,7 @@ Mac7zip ships as a DMG. **Requirements:** macOS 13 or later — both Apple Silic
 2. **Open the DMG** (double-click it). A window opens with the Mac7zip icon on the left and an **Applications** shortcut on the right, with an arrow telling you what to do.
 3. **Install** — drag **Mac7zip** onto **Applications**.
 4. **Eject** the DMG when you are done (drag it to the Trash); you no longer need it.
-5. **Launch** it from *Applications*. The app is signed with the same stable certificate as our other Mac apps (not notarised yet), so macOS may still ask once. Do one of these:
+5. **Launch** it from *Applications*. The first launch may be blocked by macOS; do one of these to allow it:
    - **Control-click (right-click) Mac7zip** in *Applications* → **Open** → **Open** again; or
    - open **System Settings ▸ Privacy & Security**, scroll down and click **Open Anyway** next to the Mac7zip message.
 
@@ -100,7 +100,7 @@ Requires macOS 13+ and the Xcode command line tools (Swift 6).
 make build   # compile
 make run     # run from source (uses Vendor/7zz)
 make app     # assemble build/Mac7zip.app
-make dmg     # assemble + create build/Mac7zip-1.2.2.dmg
+make dmg     # assemble + create build/Mac7zip-1.2.4.dmg
 open build/Mac7zip.app
 ```
 

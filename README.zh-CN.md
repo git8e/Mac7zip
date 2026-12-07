@@ -1,6 +1,6 @@
-[English](README.md) · **简体中文**
-
 # Mac7zip
+
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [日本語](README.ja.md)
 
 macOS 上的 7-Zip 图形界面 —— 复刻 **Windows 桌面版 7-Zip File Manager** 的界面与交互，
 并直接复用**官方 7-Zip 引擎**（`7zz`）。双击压缩包即可浏览、单独解压某个文件或文件夹、
@@ -80,7 +80,7 @@ Mac7zip 以 DMG 形式发布。**系统要求：** macOS 13 或以上——Apple
 2. **打开 DMG**（双击）。会弹出一个安装窗口：左边是 Mac7zip 图标，右边是 **Applications（应用程序）** 文件夹快捷方式，中间的箭头提示你该怎么做。
 3. **安装**：把 **Mac7zip** 拖到 **Applications** 文件夹上即完成安装。
 4. **推出**：装好后把 DMG 拖到废纸篓推出，不再需要它。
-5. **启动**：在「应用程序」中打开 Mac7zip。应用已使用与其他 Mac 应用相同的稳定证书签名（尚未公证），macOS 仍可能询问一次，请任选一种方式放行：
+5. **启动**：在「应用程序」中打开 Mac7zip。首次启动可能会被系统拦截，请任选一种方式放行：
    - 在「应用程序」中 **按住 Control 点击（右键）Mac7zip → 打开 → 再点「打开」**；或
    - 打开 **系统设置 ▸ 隐私与安全性**，在下方 Mac7zip 提示处点 **仍要打开**。
 
@@ -104,7 +104,7 @@ Mac7zip 以 DMG 形式发布。**系统要求：** macOS 13 或以上——Apple
 make build   # 编译
 make run     # 直接运行（使用 Vendor/7zz）
 make app     # 打包成 build/Mac7zip.app
-make dmg     # 打包并生成 build/Mac7zip-1.2.2.dmg
+make dmg     # 打包并生成 build/Mac7zip-1.2.4.dmg
 open build/Mac7zip.app
 ```
 

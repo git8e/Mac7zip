@@ -17,6 +17,7 @@ struct FolderTreeView: NSViewRepresentable {
         outline.rowSizeStyle = .default
         outline.floatsGroupRows = false
         outline.indentationPerLevel = 12
+        outline.setDraggingSourceOperationMask(.copy, forLocal: false)
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("folder"))
         column.title = L("Folder")
@@ -92,6 +93,22 @@ struct FolderTreeView: NSViewRepresentable {
 
         func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
             (item as? ArchiveTreeNode)?.children.isEmpty == false
+        }
+
+        /// Dragging a folder from the tree to Finder extracts it, matching the
+        /// details list. The synthetic archive root has an empty path, so it
+        /// cannot be promised as a single item.
+        func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
+            guard let node = item as? ArchiveTreeNode,
+                  !node.path.isEmpty,
+                  let engine = parent.model.engine,
+                  let archive = parent.model.archiveInfo?.url else { return nil }
+            return ArchiveItemPasteboard.writer(
+                for: node,
+                engine: engine,
+                archive: archive,
+                password: parent.model.lastPassword
+            )
         }
 
         func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {

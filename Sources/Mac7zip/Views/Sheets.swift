@@ -168,7 +168,10 @@ struct ExtractSheet: View {
                         .frame(width: controlWidth)
                     }
 
-                    Toggle(L("Eliminate duplication of root folder"), isOn: $eliminateRoot)
+                    FormRow(label: "", width: labelWidth) {
+                        Toggle(L("Eliminate duplication of root folder"), isOn: $eliminateRoot)
+                            .toggleStyle(.checkbox)
+                    }
 
                     FormRow(label: L("Overwrite mode:"), width: labelWidth) {
                         Picker("", selection: $overwrite) {
@@ -180,7 +183,7 @@ struct ExtractSheet: View {
                         .frame(width: controlWidth)
                     }
                 }
-                .frame(width: labelWidth + 8 + controlWidth, alignment: .leading)
+                .frame(width: labelWidth + 8 + controlWidth + 40, alignment: .leading)
 
                 Spacer(minLength: 24)
 
@@ -206,7 +209,7 @@ struct ExtractSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 745)
+        .frame(width: 790)
         .onAppear {
             destination = model.suggestedExtractDestination?.path ?? ""
             subfolder = model.archiveInfo?.url.deletingPathExtension().lastPathComponent ?? ""
