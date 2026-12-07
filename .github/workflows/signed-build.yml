@@ -1,0 +1,58 @@
+name: Signed build (temporary)
+
+# Temporary check that the shared signing certificate works in CI.
+# Builds the current main branch, verifies the signature and uploads the DMG.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          newest="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "$newest" ]; then sudo xcode-select -s "$newest"; fi
+          swift --version
+
+      - name: Require the shared certificate
+        run: |
+          if [ -z "${APPLE_CERTIFICATE_BASE64:-}" ]; then
+            echo "error: the signing certificate secret is missing" >&2
+            exit 1
+          fi
+
+      - name: Import signing certificate
+        run: Scripts/import_signing_cert.sh
+
+      - name: Use the imported signing identity
+        if: env.LOCAL_SIGN_IDENTITY != ''
+        run: echo "SIGN_IDENTITY=$LOCAL_SIGN_IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build the DMG
+        run: make dmg
+
+      - name: Check the signature
+        run: |
+          set -euo pipefail
+          /usr/bin/codesign --verify --deep --strict --verbose=2 build/Mac7zip.app
+          /usr/bin/codesign -dvv build/Mac7zip.app 2>&1 | grep -E "Authority|TeamIdentifier|Signature"
+          /usr/bin/codesign --verify --verbose=2 build/Mac7zip-*.dmg
+          echo "==> Signed build verified"
+
+      - name: Upload the DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mac7zip-signed
+          path: build/Mac7zip-*.dmg
